@@ -711,10 +711,10 @@ def fig8_roles_outcomes():
         "Pass failure | xPass",
     ]
     olab = [
-        "Provider's pressing\nengagement",
+        "On-ball\nengagement",
         "Release within 1 s",
-        "Backward pass\nforced by pressure",
-        "Possession loss",
+        "Forced-backward\nflag",
+        "Team loss\nin phase",
         "Pass failure\n(beyond xPass)",
     ]
     measures = [

@@ -17,7 +17,7 @@ import json
 
 import numpy as np
 import pandas as pd
-from sklearn.linear_model import LogisticRegression
+from step05_main_analysis import Logit
 
 import step03_horizons as horizons
 from pressing import calibration as core
@@ -204,13 +204,8 @@ def run(tab, splits):
                     preds[k][te] = (
                         horizons.gbm().fit(el.loc[tr, cols], el.loc[tr, y]).predict_proba(el.loc[te, cols])[:, 1]
                     )
-                preds["momentum"][te] = horizons.lr(el.loc[tr, [f"cvsep_{H}"]], el.loc[tr, y]).predict_proba(
-                    el.loc[te, [f"cvsep_{H}"]]
-                )[:, 1]
-                mu, sd = el.loc[tr, lt].mean(), el.loc[tr, lt].std() + 1e-9
-                preds["mom+int"][te] = horizons.lr((el.loc[tr, lt] - mu) / sd, el.loc[tr, y]).predict_proba(
-                    (el.loc[te, lt] - mu) / sd
-                )[:, 1]
+                for key, cols in (("momentum", lt[:1]), ("mom+int", lt)):
+                    preds[key][te] = Logit(el.loc[tr, cols], el.loc[tr, y]).predict(el.loc[te, cols])
             for k, p in preds.items():
                 el["_p"] = p
                 pm = horizons.per_match(el.dropna(subset=["_p"]), y, "_p")
@@ -229,9 +224,8 @@ def run_transfer(sc, bl):
             tr, te = sc[sc[f"elig_{H}"]], bl[bl[f"elig_{H}"]].copy()
             for k, cols in G.items():
                 te[f"p_{k}"] = horizons.gbm().fit(tr[cols], tr[y]).predict_proba(te[cols])[:, 1]
-            te["p_momentum"] = horizons.lr(tr[[f"cvsep_{H}"]], tr[y]).predict_proba(te[[f"cvsep_{H}"]])[:, 1]
-            mu, sd = tr[lt].mean(), tr[lt].std() + 1e-9
-            te["p_mom+int"] = horizons.lr((tr[lt] - mu) / sd, tr[y]).predict_proba((te[lt] - mu) / sd)[:, 1]
+            for key, cols in (("momentum", lt[:1]), ("mom+int", lt)):
+                te[f"p_{key}"] = Logit(tr[cols], tr[y]).predict(te[cols])
             for k in list(G) + ["momentum", "mom+int"]:
                 pm = horizons.per_match(te, y, f"p_{k}")
                 pm["model"], pm["H"], pm["R"] = k, H, R
@@ -273,7 +267,7 @@ def gains(mt):
     return pd.DataFrame(rows)
 
 
-def coefficients(tab, R=4.5, n_boot=300, seed=0):
+def coefficients(tab, R=4.5, n_boot=2000, seed=0):
     """Standardised logistic coefficients (momentum + interaction terms) per horizon, match bootstrap."""
     rng = np.random.default_rng(seed)
     rows = []
@@ -283,7 +277,7 @@ def coefficients(tab, R=4.5, n_boot=300, seed=0):
         X = (el[lt] - el[lt].mean()) / el[lt].std()
         y = el[f"y_{R}_{H}"].to_numpy()
         names = ["momentum_sep"] + LOGIT_TERMS
-        full = LogisticRegression(C=1e4, max_iter=3000).fit(X, y).coef_[0]
+        full = Logit(X, y, l2=0).b[1:] / (X.std(ddof=0).to_numpy() + 1e-9)
         mids = el.match_id.unique()
         draws = []
         for _ in range(n_boot):
@@ -291,7 +285,8 @@ def coefficients(tab, R=4.5, n_boot=300, seed=0):
             idx = np.concatenate([np.where(el.match_id.to_numpy() == m)[0] for m in pick])
             if y[idx].sum() < 5:
                 continue
-            draws.append(LogisticRegression(C=1e4, max_iter=3000).fit(X.iloc[idx], y[idx]).coef_[0])
+            Xi = X.to_numpy()[idx]
+            draws.append(Logit(Xi, y[idx]).b[1:] / (Xi.std(0) + 1e-9))
         draws = np.array(draws)
         for j, nm in enumerate(names):
             rows.append(
@@ -332,12 +327,9 @@ def main():
         res[tag] = g.to_dict("records")
         print(f"\n== {tag}")
         print(g.round(3).to_string(index=False))
+    # Pressure coefficients and simultaneous inference are computed once in step 05.
     for dom, tab in tabs.items():
-        for R in RADII:
-            c = coefficients(tab, R=R)
-            c.to_csv(OUT / f"coef_{dom}_{R}.csv", index=False)
-            if R == 4.5:
-                print(f"\n== coef {dom}\n", c.round(3).to_string(index=False))
+        coefficients(tab, R=2.0).to_csv(OUT / f"coef_{dom}_2.0.csv", index=False)
     (OUT / "interaction_results.json").write_text(json.dumps(res, indent=1, default=float) + "\n")
 
 

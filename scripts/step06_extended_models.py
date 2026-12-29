@@ -208,6 +208,24 @@ def hazard(data):
                     df2 = tet.loc[ob, ["match_id", f"ys_{R}_{H}"]].assign(p_cif=cif[ob, n - 1])
                     r2, _ = analysis.summarise(df2, f"ys_{R}_{H}", ["cif"], base="none")
                     out[str(H)] = {"conditional": r["hazard"], "cif": r2["cif"]}
+                    if name == "sc" and R == 4.5:
+                        # Keep predictions fixed. Require detection up to min(H, last frame held).
+                        held = np.arange(n)[None, :] < tet.h_obs.to_numpy()[:, None]
+                        detected = tea["ok"][:, :n]
+                        complete = (detected | ~held).all(1)
+                        assert ob.all() and np.array_equal(complete & (tet.h_obs >= n), el)
+                        subset = df2.loc[complete]
+                        scores = analysis.per_match(subset, f"ys_{R}_{H}", "p_cif")
+                        out[str(H)]["detection_check"] = {
+                            "n": len(df2), "n_complete": len(subset),
+                            "n_missing": int((~complete).sum()),
+                            "n_never_detected": int((~(held & detected).any(1)).sum()),
+                            "n_released": int((tet.h_obs < n).sum()),
+                            "n_detection_only": int(((tet.h_obs >= n) & ~complete).sum()),
+                            "n_eligible": int(el.sum()),
+                            "auc_all": r2["cif"]["auc"]["mean"], "ece_all": r2["cif"]["ece"]["mean"],
+                            "auc_complete": scores.auc.mean(), "ece_complete": scores.ece.mean(),
+                        }
                     # binned calibration for figures
                     for lab, d, pc, yc in (("cond", df, "p", f"y_{R}_{H}"), ("cif", df2, "p_cif", f"ys_{R}_{H}")):
                         q = np.unique(np.quantile(d[pc], np.linspace(0, 1, 9)))

@@ -19,7 +19,7 @@ comparison,dataset,n,mean,lo,hi,t_lo,t_hi,boot_excl0,t_excl0,agree
 "Gain (%), persistence instead of momentum (3 s)",DFL (transfer),7,7.179062868,4.649173152,10.05388576,3.427613021,10.93051272,True,True,True
 "Gain (%), interaction terms over momentum (3 s)",A-League,10,7.152603302,1.585170745,13.07368161,0.03196557884,14.27324103,True,True,True
 "Gain (%), interaction terms over momentum (3 s)",DFL,7,4.175101899,1.691795561,6.337622874,0.8338572906,7.516346508,True,True,True
-"Gain (%), interaction terms over persistence (3 s)",A-League,10,5.303137545,1.069393558,10.710059,-0.6182682482,11.22454334,True,False,False
-"Gain (%), interaction terms over persistence (3 s)",DFL,7,3.795575493,0.7069294207,5.929789998,0.07802142507,7.513129561,True,True,True
+"Gain (%), interaction terms over persistence (3 s)",A-League,10,5.295231354,1.174594196,10.40042052,-0.3702637189,10.96072643,True,False,False
+"Gain (%), interaction terms over persistence (3 s)",DFL,7,3.772585655,0.771626073,5.931207388,0.0654461967,7.479725113,True,True,True
 "Loss (%), sole marker removed (3 s)",A-League,10,2.384242396,-0.6752482954,5.170164356,-1.122316857,5.89080165,False,False,True
 "Loss (%), sole marker removed (3 s)",DFL,7,1.060109975,0.01003623353,2.015814772,-0.2883499292,2.408569878,True,False,False

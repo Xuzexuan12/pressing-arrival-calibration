@@ -142,10 +142,24 @@ def gains_and_coefficients():
         {"sc": "A-League", "dfl": "DFL", "transfer": "DFL (transfer)", "met": "Metrica"}
     )
     gains = gains.rename(columns={"block": "dataset", "H": "horizon_s", "comp": "component", "mean": "gain_pct"})
+    # These comparisons are also in Table A1. Check agreement before rounding.
+    comparisons = pd.read_csv(OUT / "TableA1_intervals.csv")
+    for r in gains[gains.horizon_s == 3].itertuples():
+        match = comparisons[(comparisons.dataset == r.dataset) &
+                            comparisons.comparison.str.startswith(f"Gain (%), {r.component} ")]
+        if r.component == "interaction":
+            match = match[match.comparison.str.contains("over momentum")]
+        if len(match):
+            assert len(match) == 1
+            for col, value in [("mean", r.gain_pct), ("lo", r.lo), ("hi", r.hi)]:
+                assert abs(match.iloc[0][col] - value) < 1e-7, (r, col)
     save("TableA4_gains", gains)
 
     interaction = read_json("main/interaction.json")
     coef = pd.DataFrame(interaction["coef"])
+    tests = coef[coef.term != "momentum_sep"].copy()
+    tests["domain"] = tests.domain.map(DS)
+    save("Interaction_tests", tests.rename(columns={"domain": "dataset", "H": "horizon_s"}))
     coef = coef[coef.H.isin([1.5, 3.0]) & (coef.term != "momentum_sep")].copy()
     coef["vif"] = [
         interaction["vif"][f"{r.domain}_{r.H}"][f"gap_best_{r.H}" if r.term == "gap_best" else r.term]
@@ -158,6 +172,10 @@ def gains_and_coefficients():
 
 def hazard():
     results = read_json("extended/hazard.json")
+    sc = results["sc_within_4.5"]
+    save("Detection_sensitivity", pd.DataFrame([
+        {"horizon_s": h, **sc[str(h)]["detection_check"]} for h in (1.0, 1.5, 2.0, 2.5, 3.0)
+    ]))
     rows = []
     for key, label in [
         ("sc_within", "A-League (cross-validated)"),

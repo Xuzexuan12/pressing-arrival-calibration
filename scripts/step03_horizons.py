@@ -107,7 +107,7 @@ def per_match(df, ycol, pcol):
     return pd.DataFrame(rows, index=["ll", "auc", "brier"]).T
 
 
-def boot(v, n=5000, seed=0):
+def boot(v, n=2000, seed=0):
     v = pd.Series(v).dropna().to_numpy()
     d = v[np.random.default_rng(seed).integers(0, len(v), (n, len(v)))].mean(1)
     return [float(v.mean()), float(np.quantile(d, 0.025)), float(np.quantile(d, 0.975))]

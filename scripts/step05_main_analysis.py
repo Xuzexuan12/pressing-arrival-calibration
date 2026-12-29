@@ -8,13 +8,15 @@
   censoring  arrival before release (no eligibility filter) and inverse-probability-of-eligibility weights
   subsets    detected-at-reception defenders and receptions that satisfy the tracking possession rule
   outcomes   possession outcomes with three aggregation rules
-  interact   bootstrap p-values with Holm correction, correlations/VIF, leave-one-term-out ablation
+  interact   enumerated match bootstrap with Holm correction, correlations/VIF, leave-one-term-out ablation
 Outputs: results/main/*.json|csv
 """
 
 from __future__ import annotations
 
 import json
+import math
+from itertools import combinations_with_replacement
 import sys
 
 import numpy as np
@@ -537,45 +539,53 @@ def outcomes(D, cache_dir, out_dir):
     return {"n_receptions": int(len(ep)), "n_receptions_total": int(ctx.shape[0])}
 
 
+def interaction_coefficients(el, H, dom):
+    """Enumerate all match bootstrap samples, weighting each multiset by its multiplicity."""
+    cols = core.interaction_columns(H)
+    X = ((el[cols] - el[cols].mean()) / el[cols].std()).to_numpy()
+    y = el[f"y_4.5_{H}"].to_numpy(float)
+    full = Logit(X, y, l2=0).b[1:] / (X.std(0) + 1e-9)
+    groups = list(el.groupby("match_id", sort=True).indices.values())
+    n = len(groups)
+    ndraws = math.comb(2 * n - 1, n)
+    weights = np.empty(ndraws, dtype=np.int64)
+    draws = np.empty((ndraws, len(cols)))
+    factorial = [math.factorial(i) for i in range(n + 1)]
+    for r, sample in enumerate(combinations_with_replacement(range(n), n)):
+        counts = np.bincount(sample, minlength=n)
+        weights[r] = factorial[n] // math.prod(factorial[k] for k in counts)
+        idx = np.concatenate([groups[k] for k in sample])
+        Xi = X[idx]
+        fit = Logit(Xi, y[idx])
+        draws[r] = fit.b[1:] / (Xi.std(0) + 1e-9)
+    total = n**n
+    assert weights.sum() == total and np.isfinite(draws).all()
+    rows = []
+    for j, term in enumerate(["momentum_sep"] + LOGIT_TERMS):
+        d = draws[:, j]
+        order = np.argsort(d)
+        cum = weights[order].cumsum()
+        lo, hi = d[order[np.searchsorted(cum, [0.025 * total, 0.975 * total])]]
+        tail = int(min(weights[d <= 0].sum(), weights[d >= 0].sum()))
+        # Conservative reporting floor for an empty tail, not a claim of p=0.
+        rows.append(dict(domain=dom, H=H, term=term, coef=float(full[j]), lo=float(lo), hi=float(hi),
+                         p=min(1., 2 * max(1, tail) / total), empty_tail=tail == 0,
+                         tail_count=tail, ordered_draws=total, multisets=ndraws))
+    return rows
+
+
 def interaction(cache_dir, out_dir):
     res = {"coef": [], "corr": {}, "vif": {}, "ablation": []}
     tabs = {
         d: pd.read_csv(ROOT / f"results/interaction/defenders_int_{d}.csv.gz", dtype={"match_id": str})
         for d in ("sc", "bl")
     }
-    rng = np.random.default_rng(0)
     for dom, tab in tabs.items():
         for H in HORIZONS:
             lt = core.interaction_columns(H)
             el = tab[tab[f"elig_{H}"]]
-            X = ((el[lt] - el[lt].mean()) / el[lt].std()).to_numpy()
-            y = el[f"y_4.5_{H}"].to_numpy(float)
-            full = Logit(X, y, l2=0).b[1:] / (X.std(0) + 1e-9)
-            mids = el.match_id.to_numpy()
-            um = np.unique(mids)
-            pos = {m: np.where(mids == m)[0] for m in um}
-            draws = []
-            for _ in range(NBOOT):
-                idx = np.concatenate([pos[m] for m in rng.choice(um, len(um))])
-                if y[idx].sum() < 5:
-                    continue
-                Xi = X[idx]
-                draws.append(Logit(Xi, y[idx]).b[1:] / (Xi.std(0) + 1e-9))
-            draws = np.array(draws)
-            for j, nm in enumerate(["momentum_sep"] + LOGIT_TERMS):
-                d = draws[:, j]
-                p = min(1.0, 2 * min((d <= 0).mean(), (d >= 0).mean()))
-                res["coef"].append(
-                    {
-                        "domain": dom,
-                        "H": H,
-                        "term": nm,
-                        "coef": float(full[j]),
-                        "lo": float(np.quantile(d, 0.025)),
-                        "hi": float(np.quantile(d, 0.975)),
-                        "p": p,
-                    }
-                )
+            res["coef"].extend(interaction_coefficients(el, H, dom))
+            X = el[lt].to_numpy()
             if H in (1.5, 3.0):
                 C = np.corrcoef(X, rowvar=False)
                 res["corr"][f"{dom}_{H}"] = pd.DataFrame(C, index=lt, columns=lt).round(3).to_dict()
@@ -594,35 +604,37 @@ def interaction(cache_dir, out_dir):
             sp = [([m for m in ms if m != t], [t]) for t in ms]
         y = el["y_4.5_3.0"].to_numpy(float)
 
-        def cv_ll(cols):
-            p = np.full(len(el), np.nan)
+        def cv_ll(frame, target, cols, persistence=None):
+            p = np.full(len(frame), np.nan)
             for trm, tem in sp:
-                tr, te = el.match_id.isin(trm).to_numpy(), el.match_id.isin(tem).to_numpy()
-                p[te] = Logit(el.loc[tr, cols], y[tr]).predict(el.loc[te, cols])
-            return pd.Series({m: ll(y[i], p[i]) for m, i in el.groupby("match_id").indices.items()})
+                tr = frame.match_id.isin(trm).to_numpy()
+                te = frame.match_id.isin(tem).to_numpy()
+                X = frame[cols].to_numpy()
+                if persistence is not None:
+                    # The training fold chooses one pair for BOTH training and test predictors.
+                    X = np.column_stack([persistence[",".join(tem)], X])
+                p[te] = Logit(X[tr], target[tr]).predict(X[te])
+            assert np.isfinite(p).all()
+            return pd.Series({m: ll(target[i], p[i]) for m, i in frame.groupby("match_id").indices.items()})
 
-        base, fullm = cv_ll(lt[:1]), cv_ll(lt)
+        base, fullm = cv_ll(el, y, lt[:1]), cv_ll(el, y, lt)
         res["ablation"].append({"domain": dom, "dropped": "none", **boot(100 * (base - fullm) / base)})
-        for t in lt[1:]:
-            red = cv_ll([c for c in lt if c != t])
-            res["ablation"].append({"domain": dom, "dropped": t, **boot(100 * (red - fullm) / red)})
-        # interaction beyond the persistence model (persistence times = median of the horizon fits)
+        for term in lt[1:]:
+            red = cv_ll(el, y, [c for c in lt if c != term])
+            res["ablation"].append({"domain": dom, "dropped": term, **boot(100 * (red - fullm) / red)})
         hz = json.loads((out_dir / "horizon.json").read_text())
         mtag = "sc" if dom == "sc" else "dfl"
         mytab, grids = load(mtag, cache_dir=cache_dir)
+        idx = mytab.set_index(["row", "slot"]).index
         for Hh in HORIZONS:
+            el = tab[tab[f"elig_{Hh}"]]
+            ix = idx.get_indexer(el.set_index(["row", "slot"]).index)
+            assert (ix >= 0).all()
             keys = hz[f"{mtag}_4.5_{Hh}"]["keys"]
-            td = min(PERSIST_GRID, key=lambda v: abs(v - np.median([k["td"] for k in keys])))
-            tc = min(PERSIST_GRID, key=lambda v: abs(v - np.median([k["tc"] for k in keys])))
-            mytab[f"pers_{Hh}"] = grids["pers"][(td, tc)][Hh]
-        tabp = tab.merge(
-            mytab[["row", "slot"] + [f"pers_{Hh}" for Hh in HORIZONS]], on=["row", "slot"], how="left"
-        )
-        for Hh in HORIZONS:
-            el = tabp[tabp[f"elig_{Hh}"]].dropna(subset=[f"pers_{Hh}"])
+            pers = {k["test"]: grids["pers"][(k["td"], k["tc"])][Hh][ix] for k in keys}
             y = el[f"y_4.5_{Hh}"].to_numpy(float)
-            lt = core.interaction_columns(Hh, "pers")
-            b0, b1 = cv_ll(lt[:1]), cv_ll(lt)
+            b0 = cv_ll(el, y, [], pers)
+            b1 = cv_ll(el, y, core.interaction_columns(Hh)[1:], pers)
             res["ablation"].append(
                 {"domain": dom, "dropped": f"over_persistence_{Hh}", **boot(100 * (b0 - b1) / b0)}
             )
@@ -631,6 +643,7 @@ def interaction(cache_dir, out_dir):
     # Holm correction across all interaction tests (6 terms x 5 horizons x 2 datasets)
     order = inter.p.sort_values().index
     m = len(order)
+    assert m == 60 and (inter.p > 0).all()
     adj, run = {}, 0.0
     for i, ix in enumerate(order):
         run = max(run, min(1.0, (m - i) * inter.loc[ix, "p"]))

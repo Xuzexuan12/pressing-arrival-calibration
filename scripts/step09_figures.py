@@ -367,7 +367,7 @@ def fig6_beyond():
     ax.set_title("Interaction terms at 3 s", loc="left")
     hnd = ds_handles(ms=3.6) + [
         mpl.lines.Line2D([], [], color=C_GBM, lw=1.2, label="Holm-adjusted $p<0.05$"),
-        mpl.lines.Line2D([], [], color=LIGHT, lw=1.2, label="not significant"),
+        mpl.lines.Line2D([], [], color=LIGHT, lw=1.2, label="Other / untested"),
     ]
     ax.legend(handles=hnd, loc="upper left", bbox_to_anchor=(1.03, 1.0), handlelength=1.4)
     label(ax, "d", x=-0.3)

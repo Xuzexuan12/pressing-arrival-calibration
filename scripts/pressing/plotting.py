@@ -74,7 +74,7 @@ def apply_publication_style() -> None:
     )
 
 
-def reliability(df, pcol, ycol, edges, n_boot=400, seed=0):
+def reliability(df, pcol, ycol, edges, n_boot=2000, seed=0):
     idx = np.clip(np.digitize(df[pcol], edges[1:-1]), 0, len(edges) - 2)
     df = df.assign(_b=idx)
     g = df.groupby("_b")
