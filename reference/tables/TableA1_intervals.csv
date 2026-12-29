@@ -1,0 +1,25 @@
+comparison,dataset,n,mean,lo,hi,t_lo,t_hi,boot_excl0,t_excl0,agree
+"AUC, momentum - distance (1.5 s)",A-League,10,0.0938198482,0.08018244656,0.1080737677,0.07659101229,0.1110486841,True,True,True
+"AUC, momentum - distance (1.5 s)",DFL,7,0.1019528804,0.08539736971,0.1197583819,0.07785299991,0.126052761,True,True,True
+"AUC, momentum - distance (1.5 s)",DFL (transfer),7,0.1019528804,0.08539736971,0.1197583819,0.07785299991,0.126052761,True,True,True
+"AUC, gradient boosting - momentum (1.5 s)",A-League,10,0.002254761725,-0.002348023865,0.006765628036,-0.003201011688,0.007710535137,False,False,True
+"AUC, gradient boosting - momentum (1.5 s)",DFL,7,0.005753544157,0.00233075963,0.009077397107,0.001110858555,0.01039622976,True,True,True
+"AUC, gradient boosting - momentum (1.5 s)",DFL (transfer),7,0.005671004435,0.002811109331,0.008662396617,0.001706946141,0.00963506273,True,True,True
+"AUC, constant acceleration - momentum (1.5 s)",A-League,10,0.01370249084,0.006776453316,0.02011327224,0.005726020492,0.02167896119,True,True,True
+"AUC, constant acceleration - momentum (1.5 s)",DFL,7,-0.004833566321,-0.008471948787,-0.001177941748,-0.009942438845,0.000275306204,True,False,False
+"AUC, constant acceleration - momentum (1.5 s)",DFL (transfer),7,-0.004833566321,-0.008471948787,-0.001177941748,-0.009942438845,0.000275306204,True,False,False
+"AUC, capability - momentum (3 s)",A-League,10,-0.009211039352,-0.01599442822,-0.001285024881,-0.01835465081,-6.742788838e-05,True,True,True
+"AUC, capability - momentum (3 s)",DFL,7,-0.01036738251,-0.01676291364,-0.003188084568,-0.01983391149,-0.0009008535315,True,True,True
+"AUC, capability - momentum (3 s)",DFL (transfer),7,-0.01036738251,-0.01676291364,-0.003188084568,-0.01983391149,-0.0009008535315,True,True,True
+"Gain (%), capability margin added (3 s)",A-League,10,-0.1622012886,-1.246129246,0.76343647,-1.405468783,1.081066206,False,False,True
+"Gain (%), capability margin added (3 s)",DFL,7,0.4643600732,-0.9067846656,1.682775895,-1.307318877,2.236039023,False,False,True
+"Gain (%), capability margin added (3 s)",DFL (transfer),7,0.5335742544,-0.2368340464,1.273400802,-0.5038711623,1.571019671,False,False,True
+"Gain (%), persistence instead of momentum (3 s)",A-League,10,6.560733783,4.450189714,8.833948713,3.772711182,9.348756385,True,True,True
+"Gain (%), persistence instead of momentum (3 s)",DFL,7,5.266995168,2.669456064,7.853445024,1.687254477,8.846735859,True,True,True
+"Gain (%), persistence instead of momentum (3 s)",DFL (transfer),7,7.179062868,4.649173152,10.05388576,3.427613021,10.93051272,True,True,True
+"Gain (%), interaction terms over momentum (3 s)",A-League,10,7.152603302,1.585170745,13.07368161,0.03196557884,14.27324103,True,True,True
+"Gain (%), interaction terms over momentum (3 s)",DFL,7,4.175101899,1.691795561,6.337622874,0.8338572906,7.516346508,True,True,True
+"Gain (%), interaction terms over persistence (3 s)",A-League,10,5.303137545,1.069393558,10.710059,-0.6182682482,11.22454334,True,False,False
+"Gain (%), interaction terms over persistence (3 s)",DFL,7,3.795575493,0.7069294207,5.929789998,0.07802142507,7.513129561,True,True,True
+"Loss (%), sole marker removed (3 s)",A-League,10,2.384242396,-0.6752482954,5.170164356,-1.122316857,5.89080165,False,False,True
+"Loss (%), sole marker removed (3 s)",DFL,7,1.060109975,0.01003623353,2.015814772,-0.2883499292,2.408569878,True,False,False

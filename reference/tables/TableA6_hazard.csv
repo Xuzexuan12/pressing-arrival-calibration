@@ -1,0 +1,21 @@
+setting,horizon_s,auc,ece
+A-League (cross-validated),1,0.9697754843,0.02306759061
+A-League (cross-validated),1.5,0.945819712,0.02455378687
+A-League (cross-validated),2,0.9255406817,0.03008854558
+A-League (cross-validated),3,0.9024601102,0.02926648064
+DFL (leave-one-match-out),1,0.9718319234,0.02162427261
+DFL (leave-one-match-out),1.5,0.9479175508,0.02396931983
+DFL (leave-one-match-out),2,0.9242260732,0.02933872037
+DFL (leave-one-match-out),3,0.8957408775,0.03131022279
+DFL (transfer),1,0.9700549181,0.01356537705
+DFL (transfer),1.5,0.946109936,0.02962578728
+DFL (transfer),2,0.921862321,0.04406920895
+DFL (transfer),3,0.8900850193,0.049013178
+Metrica (leave-one-match-out),1,0.9852374321,0.02268015875
+Metrica (leave-one-match-out),1.5,0.9641745631,0.02505757965
+Metrica (leave-one-match-out),2,0.9475624577,0.03179374283
+Metrica (leave-one-match-out),3,0.9219846803,0.03671088885
+Metrica (transfer),1,0.9825832497,0.02271425526
+Metrica (transfer),1.5,0.9635579025,0.02003079178
+Metrica (transfer),2,0.9462307951,0.03193408824
+Metrica (transfer),3,0.9220265912,0.03482616657
