@@ -45,7 +45,7 @@ bash run_all.sh
 ## Results
 
 - `results/tables/` contains the generated CSV tables.
-- Step 09 creates Figures 2–8 and S1–S4 locally in `results/figures/`. Figure 1 is a schematic in the paper. This repository contains no image files.
+- Step 09 creates Figures 2–8 and S1–S4 locally in `results/figures/`. 
 - [Reference tables](reference/tables/) include Table 1 and Tables S1–S11. The filenames use A1–A9 for Tables S1–S9 and A1–A4 for Figures S1–S4.
 - [Possession outcomes](reference/tables/outcomes.csv) gives the estimates for Figure 8c and the alternative aggregation rules. [Expanded sample](reference/tables/outcomes_all_receptions.csv) reports both the 5,971 receptions (`all`) and the original 4,390 (`free`).
 
