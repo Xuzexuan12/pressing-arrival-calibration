@@ -456,44 +456,48 @@ def subsets(D):
     return res
 
 
-def outcomes(D, cache_dir, out_dir):
-    sc = D["sc"]["train"][0]
-    ctx = pd.read_csv(cache_dir / "sc_context.csv.gz")
-    ctx["row"] = np.arange(len(ctx))
-    # per-defender out-of-fold probabilities for all relevant defenders (models trained on eligible)
-    sc["q_momentum"], sc["q_gbm"], sc["q_pi"] = np.nan, np.nan, sc.p_default
-    for trm, tem in D["sc"]["splits"]:
-        tri = sc["elig_1.5"] & sc.match_id.isin(trm)
-        tei = sc.match_id.isin(tem)
-        y = sc.loc[tri, "y_4.5_1.5"]
-        sc.loc[tei, "q_momentum"] = Logit(sc.loc[tri, "cvsep_1.5"], y).predict(sc.loc[tei, "cvsep_1.5"])
-        cols = FEATURES + ["cvsep_1.5"]
-        sc.loc[tei, "q_gbm"] = gbm().fit(sc.loc[tri, cols], y).predict_proba(sc.loc[tei, cols])[:, 1]
-    agg = {"match_id": ("match_id", "first"), "nearest": ("dist0", "min")}
-    for q in ("q_pi", "q_momentum", "q_gbm"):
-        agg[f"any_{q}"] = (q, lambda p: 1 - np.prod(1 - np.clip(p, 0, 1 - 1e-6)))
-        agg[f"sum_{q}"] = (q, "sum")
-        agg[f"max_{q}"] = (q, "max")
-    ep = sc.groupby("row").agg(**agg).join(ctx.set_index("row"), how="inner")
-    ep["pass_fail"] = np.where(
-        ep.pass_outcome == "unsuccessful", 1, np.where(ep.pass_outcome == "successful", 0, np.nan)
-    )
+def outcome_features(sc, defenders, folds, train, test, expanded):
+    """Generate first-stage predictions entirely within one outer split."""
+    probs = pd.DataFrame(index=defenders.index)
+    probs["Pressing Intensity"] = defenders.p_default
+    for _, held in folds:
+        # For an inner pair fit on six matches. For the outer pair use all eight.
+        fit_matches = set(train).difference(held)
+        fit = sc[sc["elig_1.5"] & sc.match_id.isin(fit_matches)]
+        assert not fit.match_id.isin(test + held).any()
+        assert fit.match_id.nunique() == (8 if held == test else 6)
+        target = defenders[defenders.match_id.isin(held)]
+        y = fit["y_4.5_1.5"]
+        momentum = Logit(fit["cvsep_1.5"], y)
+        probs.loc[target.index, "Momentum model"] = momentum.predict(target["cvsep_1.5"])
+        if not expanded:
+            cols = FEATURES + ["cvsep_1.5"]
+            model = gbm().fit(fit[cols], y)
+            probs.loc[target.index, "Gradient boosting"] = model.predict_proba(target[cols])[:, 1]
+    assert np.isfinite(probs.to_numpy()).all()
+
+    def logit(p):
+        p = p.clip(1e-4, 1 - 1e-4)
+        return np.log(p / (1 - p))
+
+    features = pd.DataFrame({"Distance": -defenders.groupby("row").dist0.min()})
+    for name, p in probs.items():
+        any_arrival = 1 - (1 - p.clip(0, 1 - 1e-6)).groupby(defenders.row).prod()
+        features[name if expanded else name + "|any"] = logit(any_arrival)
+        if not expanded:
+            group = p.groupby(defenders.row)
+            features[name + "|sum"] = np.log(group.sum() + 1e-3)
+            features[name + "|max"] = logit(group.max())
+    return features
+
+
+def possession_outcomes(sc, defenders, ctx, folds, expanded=False):
+    """Evaluate the two stages by match, keeping the outer pair out of both fits."""
+    ep = defenders.groupby("row").match_id.first().to_frame().join(ctx, how="inner")
+    ep["pass_fail"] = ep.pass_outcome.map({"unsuccessful": 1, "successful": 0})
     ep["quick_release"] = (ep.duration_s <= 1.0).astype(int)
-    xp = np.clip(ep.xpass, 1e-3, 1 - 1e-3)
+    xp = ep.xpass.clip(1e-3, 1 - 1e-3)
     ep["logit_xpass"] = np.log(xp / (1 - xp))
-    feats = {"Distance": lambda e: -e.nearest}
-    for q, lab in (
-        ("q_pi", "Pressing Intensity"),
-        ("q_momentum", "Momentum model"),
-        ("q_gbm", "Gradient boosting"),
-    ):
-        for ag in ("any", "sum", "max"):
-            if ag == "sum":
-                feats[f"{lab}|{ag}"] = lambda e, c=f"{ag}_{q}": np.log(e[c] + 1e-3)
-            else:
-                feats[f"{lab}|{ag}"] = lambda e, c=f"{ag}_{q}": np.log(
-                    np.clip(e[c], 1e-4, 1 - 1e-4) / (1 - np.clip(e[c], 1e-4, 1 - 1e-4))
-                )
     outcomes_def = {
         "Pressing event": ("provider_on_ball_engagement", ["carrier_x_att"]),
         "Release within 1 s": ("quick_release", ["carrier_x_att"]),
@@ -501,33 +505,52 @@ def outcomes(D, cache_dir, out_dir):
         "Possession loss": ("provider_possession_loss", ["carrier_x_att"]),
         "Pass failure | xPass": ("pass_fail", ["logit_xpass", "carrier_x_att"]),
     }
+    assert sorted(m for _, test in folds for m in test) == sorted(sc.match_id.unique())
+    split_features = []
+    for train, test in folds:
+        assert set(train).isdisjoint(test) and len(train) == 8 and len(test) == 2
+        features = outcome_features(sc, defenders, folds, train, test, expanded)
+        split_features.append((train, test, features))
+
+    samples = {"all": ep, "free": ep[~ep.immediate]} if expanded else {"free": ep}
     rows = []
-    for oname, (y, base) in outcomes_def.items():
-        df = ep.dropna(subset=[y] + base).copy()
-        yy = df[y].astype(float).to_numpy()
-        for fname, fn in feats.items():
-            df["_f"] = fn(df)
-            pb, pf = np.full(len(df), np.nan), np.full(len(df), np.nan)
-            for trm, tem in D["sc"]["splits"]:
-                tr, te = df.match_id.isin(trm).to_numpy(), df.match_id.isin(tem).to_numpy()
-                pb[te] = Logit(df.loc[tr, base], yy[tr]).predict(df.loc[te, base])
-                pf[te] = Logit(df.loc[tr, base + ["_f"]], yy[tr]).predict(df.loc[te, base + ["_f"]])
-            g = {}
-            for m, idx in df.groupby("match_id").indices.items():
-                lb, lf = ll(yy[idx], pb[idx]), ll(yy[idx], pf[idx])
-                g[m] = 100 * (lb - lf) / lb
-            b = boot(pd.Series(g))
-            rows.append(
-                {
-                    "outcome": oname,
-                    "measure": fname,
-                    **b,
-                    "n_matches": b["n"],
-                    "n": len(df),
-                    "rate": float(yy.mean()),
-                }
-            )
-    res = pd.DataFrame(rows)
+    for sample, receptions in samples.items():
+        for oname, (y, base) in outcomes_def.items():
+            df = receptions.dropna(subset=[y] + base)
+            yy = df[y].to_numpy(float)
+            pb = np.full(len(df), np.nan)
+            preds = {name: np.full(len(df), np.nan) for name in split_features[0][2].columns}
+            for train, test, features in split_features:
+                tr = df.match_id.isin(train).to_numpy()
+                te = df.match_id.isin(test).to_numpy()
+                design = df[base].join(features)
+                pb[te] = Logit(design.loc[tr, base], yy[tr]).predict(design.loc[te, base])
+                for name, pred in preds.items():
+                    cols = base + [name]
+                    pred[te] = Logit(design.loc[tr, cols], yy[tr]).predict(design.loc[te, cols])
+            for name, pred in preds.items():
+                assert np.isfinite(pb).all() and np.isfinite(pred).all()
+                gains = []
+                for idx in df.groupby("match_id").indices.values():
+                    lb, lf = ll(yy[idx], pb[idx]), ll(yy[idx], pred[idx])
+                    gains.append(100 * (lb - lf) / lb)
+                row = {"outcome": oname, "measure": name, **boot(gains)}
+                if expanded:
+                    rates = df.groupby("immediate")[y].mean()
+                    row = {
+                        "sample": sample, **row, "n": len(df), "rate": yy.mean(),
+                        "rate_free": rates.get(False, np.nan), "rate_immediate": rates.get(True, np.nan),
+                    }
+                else:
+                    row.update(n_matches=row["n"], n=len(df), rate=yy.mean())
+                rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def outcomes(D, cache_dir, out_dir):
+    sc = D["sc"]["train"][0]
+    ctx = pd.read_csv(cache_dir / "sc_context.csv.gz")
+    res = possession_outcomes(sc, sc, ctx, D["sc"]["splits"])
     res.to_csv(out_dir / "outcomes.csv", index=False)
     print(
         res[res.measure.str.contains("any") | (res.measure == "Distance")][
@@ -536,7 +559,7 @@ def outcomes(D, cache_dir, out_dir):
         .round(2)
         .to_string()
     )
-    return {"n_receptions": int(len(ep)), "n_receptions_total": int(ctx.shape[0])}
+    return {"n_receptions": int(sc.row.nunique()), "n_receptions_total": int(ctx.shape[0])}
 
 
 def interaction_coefficients(el, H, dom):

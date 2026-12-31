@@ -497,73 +497,9 @@ def outcomes_all():
     tab_x["row"] = tab_x.row + n_main
     ctx_all = pd.concat([ctx, ctx_x], ignore_index=True)
     ctx_all["immediate"] = np.r_[np.zeros(n_main, bool), np.ones(len(ctx_x), bool)]
-    ctx_all["row"] = np.arange(len(ctx_all))
     cols = ["row", "match_id", "dist0", "p_default", "cvsep_1.5"]
     both = pd.concat([sc[cols], tab_x[cols]], ignore_index=True)
-    both["q_momentum"] = np.nan
-    folds = external.sc_folds(sc)
-    for trm, tem in folds:
-        tri = sc["elig_1.5"] & sc.match_id.isin(trm)
-        m = analysis.Logit(sc.loc[tri, "cvsep_1.5"], sc.loc[tri, "y_4.5_1.5"])
-        tei = both.match_id.isin(tem)
-        both.loc[tei, "q_momentum"] = m.predict(both.loc[tei, "cvsep_1.5"])
-    agg = {"match_id": ("match_id", "first"), "nearest": ("dist0", "min")}
-    for q in ("p_default", "q_momentum"):
-        agg[f"any_{q}"] = (q, lambda p: 1 - np.prod(1 - np.clip(p, 0, 1 - 1e-6)))
-    ep = both.groupby("row").agg(**agg).join(ctx_all.set_index("row"), how="inner")
-    ep["pass_fail"] = np.where(
-        ep.pass_outcome == "unsuccessful", 1, np.where(ep.pass_outcome == "successful", 0, np.nan)
-    )
-    ep["quick_release"] = (ep.duration_s <= 1.0).astype(int)
-    xp = np.clip(ep.xpass, 1e-3, 1 - 1e-3)
-    ep["logit_xpass"] = np.log(xp / (1 - xp))
-    lg = lambda c: lambda e: np.log(
-        np.clip(e[c], 1e-4, 1 - 1e-4) / (1 - np.clip(e[c], 1e-4, 1 - 1e-4))
-    )  # noqa: E731
-    feats = {
-        "Distance": lambda e: -e.nearest,
-        "Pressing Intensity": lg("any_p_default"),
-        "Momentum model": lg("any_q_momentum"),
-    }
-    outcomes_def = {
-        "Pressing event": ("provider_on_ball_engagement", ["carrier_x_att"]),
-        "Release within 1 s": ("quick_release", ["carrier_x_att"]),
-        "Forced backward": ("provider_force_backward", ["carrier_x_att"]),
-        "Possession loss": ("provider_possession_loss", ["carrier_x_att"]),
-        "Pass failure | xPass": ("pass_fail", ["logit_xpass", "carrier_x_att"]),
-    }
-    rows = []
-    for sample, sel in (("all", np.ones(len(ep), bool)), ("free", ~ep.immediate.to_numpy())):
-        e = ep[sel]
-        for oname, (y, base) in outcomes_def.items():
-            df = e.dropna(subset=[y] + base).copy()
-            yy = df[y].astype(float).to_numpy()
-            rates = df.groupby("immediate")[y].mean().to_dict()
-            for fname, fn in feats.items():
-                df["_f"] = fn(df)
-                pb, pf = np.full(len(df), np.nan), np.full(len(df), np.nan)
-                for trm, tem in folds:
-                    tr, te = df.match_id.isin(trm).to_numpy(), df.match_id.isin(tem).to_numpy()
-                    pb[te] = analysis.Logit(df.loc[tr, base], yy[tr]).predict(df.loc[te, base])
-                    pf[te] = analysis.Logit(df.loc[tr, base + ["_f"]], yy[tr]).predict(df.loc[te, base + ["_f"]])
-                gm = {}
-                for mm, ix in df.groupby("match_id").indices.items():
-                    lb, lf = analysis.ll(yy[ix], pb[ix]), analysis.ll(yy[ix], pf[ix])
-                    gm[mm] = 100 * (lb - lf) / lb
-                b = analysis.boot(pd.Series(gm))
-                rows.append(
-                    {
-                        "sample": sample,
-                        "outcome": oname,
-                        "measure": fname,
-                        **b,
-                        "n": len(df),
-                        "rate": float(yy.mean()),
-                        "rate_free": float(rates.get(False, np.nan)),
-                        "rate_immediate": float(rates.get(True, np.nan)),
-                    }
-                )
-    res = pd.DataFrame(rows)
+    res = analysis.possession_outcomes(sc, both, ctx_all, external.sc_folds(sc), expanded=True)
     res.to_csv(OUT / "outcomes_all_receptions.csv", index=False)
     print(
         res[["sample", "outcome", "measure", "mean", "lo", "hi", "n", "rate_free", "rate_immediate"]]
@@ -575,7 +511,7 @@ def outcomes_all():
         {
             "n_added_receptions": int(len(ctx_x)),
             "n_added_with_defender": int(tab_x.row.nunique()),
-            "n_total_with_defender": int(ep.shape[0]),
+            "n_total_with_defender": int(both.row.nunique()),
         },
     )
 
